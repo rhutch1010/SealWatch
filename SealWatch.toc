@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: SealWatch
+## Notes: Tracks your active Paladin Seal and Unsealed Wrath Echo stacks in combat.
+## Author: rhutch1010
+## Version: @project-version@
+## SavedVariables: SealWatchDB
+## IconTexture: 135924
+## X-Category: Combat
+## X-Curse-Project-ID: 1852091
+
+Data.lua
+UI.lua
+Minimap.lua
+Options.lua
+Core.lua

@@ -1,0 +1,12 @@
+package-as: SealWatch
+
+enable-nolib-creation: no
+
+ignore:
+  - .github
+  - .gitignore
+  - assets
+  - deploy.bat
+  - scripts
+  - PUBLISHING.md
+  - README.md
