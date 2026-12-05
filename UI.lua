@@ -1,12 +1,7 @@
 local _, SW = ...
+local L = SW.L
 
-local MIN_ICON_SIZE = 28
-local MAX_ICON_SIZE = 128
-
-SW.MIN_ICON_SIZE = MIN_ICON_SIZE
-SW.MAX_ICON_SIZE = MAX_ICON_SIZE
-
--- Helper: create a crisp 1px-style solid border around a frame
+-- Helper: create a crisp solid border around a frame
 local function CreateBorder(parent, r, g, b, a, thickness, layer)
     local t = thickness or 2
     local drawLayer = layer or "OVERLAY"
@@ -53,24 +48,21 @@ local function CreateBorder(parent, r, g, b, a, thickness, layer)
     return border
 end
 
--- Helper: create a zero-taint animated pulsing glow overlay
-local function CreatePulseGlow(parent, r, g, b)
+-- Helper: create a zero-taint animated pulsing glow overlay positioned BELOW textOverlay
+local function CreatePulseGlow(parent, frameLevel, r, g, b)
     local glow = CreateFrame("Frame", nil, parent)
     glow:SetAllPoints(parent)
-    glow:SetFrameLevel(parent:GetFrameLevel() + 4)
+    glow:SetFrameLevel(frameLevel)
 
-    -- Outer additive halo using standard Blizzard action button border glow
-    local halo = glow:CreateTexture(nil, "OVERLAY")
+    local halo = glow:CreateTexture(nil, "ARTWORK")
     halo:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
     halo:SetBlendMode("ADD")
     halo:SetVertexColor(r, g, b, 1)
     halo:SetPoint("CENTER", glow, "CENTER", 0, 0)
     glow.halo = halo
 
-    -- Crisp glowing inner/outer border
-    glow.border = CreateBorder(glow, r, g, b, 1, 2, "OVERLAY")
+    glow.border = CreateBorder(glow, r, g, b, 1, 2, "ARTWORK")
 
-    -- Smooth repeating pulse animation
     local ag = glow:CreateAnimationGroup()
     ag:SetLooping("REPEAT")
 
@@ -91,7 +83,6 @@ local function CreatePulseGlow(parent, r, g, b)
     glow.anim = ag
 
     function glow:UpdateLayout(size)
-        -- ActionButton-Border texture has transparent padding; ~1.7x aligns tightly with the icon edge
         local haloSize = math.floor(size * 1.72)
         self.halo:SetSize(haloSize, haloSize)
     end
@@ -116,7 +107,101 @@ local function CreatePulseGlow(parent, r, g, b)
     return glow
 end
 
--- Create one icon tracker widget (used for both Seal and Echo Stacks)
+-- Helper: create 3 segmented glowing pip bars directly underneath an icon frame
+local function CreatePipBar(parent, count)
+    local container = CreateFrame("Frame", nil, parent)
+    container:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 0, -4)
+    container:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", 0, -4)
+    container:SetFrameLevel(parent:GetFrameLevel() + 2)
+
+    local pips = {}
+    for i = 1, count do
+        local pip = CreateFrame("Frame", nil, container)
+
+        -- Dark recessed slot background
+        local bg = pip:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(pip)
+        bg:SetColorTexture(0.08, 0.08, 0.11, 0.90)
+        pip.bg = bg
+
+        -- Crisp 1px dark outer border
+        pip.border = CreateBorder(pip, 0, 0, 0, 0.95, 1, "BORDER")
+
+        -- Lit bar fill
+        local fill = pip:CreateTexture(nil, "ARTWORK")
+        fill:SetAllPoints(pip)
+        fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        fill:SetVertexColor(1.0, 0.72, 0.18, 1.0)
+        fill:Hide()
+        pip.fill = fill
+
+        -- Subtle top specular shine on lit pips
+        local shine = pip:CreateTexture(nil, "OVERLAY")
+        shine:SetPoint("TOPLEFT", pip, "TOPLEFT", 0, 0)
+        shine:SetPoint("TOPRIGHT", pip, "TOPRIGHT", 0, 0)
+        shine:SetHeight(2)
+        shine:SetColorTexture(1, 0.96, 0.75, 0.45)
+        shine:Hide()
+        pip.shine = shine
+
+        -- Extra additive glow at max stacks (3/3)
+        local maxGlow = pip:CreateTexture(nil, "OVERLAY")
+        maxGlow:SetAllPoints(pip)
+        maxGlow:SetBlendMode("ADD")
+        maxGlow:SetColorTexture(1.0, 0.85, 0.2, 0.35)
+        maxGlow:Hide()
+        pip.maxGlow = maxGlow
+
+        pips[i] = pip
+    end
+
+    container.pips = pips
+    container.count = count
+
+    function container:UpdateLayout(iconSize)
+        local pipHeight = math.max(6, math.floor(iconSize * 0.16))
+        local gap = (iconSize < 42) and 2 or 3
+        local totalGap = gap * (self.count - 1)
+        local pipWidth = (iconSize - totalGap) / self.count
+
+        self:SetHeight(pipHeight)
+        for i, pip in ipairs(self.pips) do
+            pip:ClearAllPoints()
+            pip:SetSize(pipWidth, pipHeight)
+            if i == 1 then
+                pip:SetPoint("LEFT", self, "LEFT", 0, 0)
+            else
+                pip:SetPoint("LEFT", self.pips[i - 1], "RIGHT", gap, 0)
+            end
+            pip.shine:SetHeight(math.max(1, math.floor(pipHeight * 0.25)))
+        end
+    end
+
+    function container:SetStacks(stacks, isMax)
+        local n = tonumber(stacks) or 0
+        for i, pip in ipairs(self.pips) do
+            local active = (i <= n)
+            pip.fill:SetShown(active)
+            pip.shine:SetShown(active)
+            pip.maxGlow:SetShown(active and isMax)
+            if active then
+                if isMax then
+                    pip.fill:SetVertexColor(1.0, 0.90, 0.28, 1.0)
+                    pip.border:SetColor(1.0, 0.82, 0.15, 1.0)
+                else
+                    pip.fill:SetVertexColor(1.0, 0.70, 0.15, 1.0)
+                    pip.border:SetColor(0, 0, 0, 0.95)
+                end
+            else
+                pip.border:SetColor(0, 0, 0, 0.95)
+            end
+        end
+    end
+
+    return container
+end
+
+-- Create one icon tracker widget (used for both Active Seal and Echo Stacks)
 local function CreateIconFrame(frameName, posKey, unlockLabelText)
     local frame = CreateFrame("Frame", frameName, UIParent)
     frame:SetSize(SW.DEFAULTS.iconSize, SW.DEFAULTS.iconSize)
@@ -125,37 +210,41 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     frame:SetMovable(true)
     frame:EnableMouse(false)
 
-    -- Background behind icon
     local bg = frame:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(frame)
     bg:SetColorTexture(0.05, 0.05, 0.05, 0.85)
     frame.bg = bg
 
-    -- Main spell icon (cropped to remove default WoW bevel)
     local icon = frame:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints(frame)
     icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     frame.icon = icon
 
-    -- Subtle dark border
     frame.baseBorder = CreateBorder(frame, 0, 0, 0, 0.9, 2, "BORDER")
 
-    -- Default WoW Cooldown swipe + built-in remaining duration countdown numbers
+    -- Default WoW Cooldown swipe + built-in aura timer rounding
     local cooldown = CreateFrame("Cooldown", frameName .. "Cooldown", frame, "CooldownFrameTemplate")
     cooldown:SetAllPoints(icon)
     cooldown:SetReverse(true)
     cooldown:SetDrawEdge(true)
     cooldown:SetDrawBling(false)
     cooldown:SetHideCountdownNumbers(false)
+    if cooldown.SetUseAuraDisplayTime then
+        cooldown:SetUseAuraDisplayTime(true)
+    end
     frame.cooldown = cooldown
 
-    -- Overlay frame above cooldown so stack counts & warning text stay crisp and never get dimmed by the swipe
+    -- Glows live strictly ABOVE cooldown (+1) and strictly BELOW textOverlay (+3)
+    local glowLevel = cooldown:GetFrameLevel() + 1
+    frame.goldGlow = CreatePulseGlow(frame, glowLevel, 1.0, 0.82, 0.12)
+    frame.redGlow = CreatePulseGlow(frame, glowLevel, 1.0, 0.15, 0.15)
+
+    -- Text overlay stays strictly above both cooldown and glows so numbers & warnings remain crisp
     local textOverlay = CreateFrame("Frame", nil, frame)
     textOverlay:SetAllPoints(frame)
     textOverlay:SetFrameLevel(cooldown:GetFrameLevel() + 3)
     frame.textOverlay = textOverlay
 
-    -- Stack count text (bottom-right, scales with icon size)
     local stackText = textOverlay:CreateFontString(nil, "OVERLAY")
     stackText:SetFont(STANDARD_TEXT_FONT, 20, "OUTLINE")
     stackText:SetPoint("BOTTOMRIGHT", textOverlay, "BOTTOMRIGHT", -3, 2)
@@ -164,7 +253,6 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     stackText:Hide()
     frame.stackText = stackText
 
-    -- Center alert text (used for "NO SEAL" warning)
     local alertText = textOverlay:CreateFontString(nil, "OVERLAY")
     alertText:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
     alertText:SetPoint("CENTER", textOverlay, "CENTER", 0, 0)
@@ -173,22 +261,15 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     alertText:Hide()
     frame.alertText = alertText
 
-    -- Golden 3-stack glow (used on Echo icon)
-    frame.goldGlow = CreatePulseGlow(frame, 1.0, 0.82, 0.12)
-
-    -- Red warning glow (used on Seal icon when missing Seal in combat)
-    frame.redGlow = CreatePulseGlow(frame, 1.0, 0.15, 0.15)
-
-    -- Unlock mode label above icon
     local unlockLabel = textOverlay:CreateFontString(nil, "OVERLAY")
     unlockLabel:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
     unlockLabel:SetPoint("BOTTOM", frame, "TOP", 0, 5)
-    unlockLabel:SetTextColor(0.96, 0.55, 0.73, 1) -- Paladin pink
+    unlockLabel:SetTextColor(0.96, 0.55, 0.73, 1)
     unlockLabel:SetText(unlockLabelText)
     unlockLabel:Hide()
     frame.unlockLabel = unlockLabel
 
-    -- Unlock mode corner resize grip (bottom-right)
+    -- Corner resize grip (visible only while unlocked)
     local resizeGrip = CreateFrame("Button", nil, textOverlay)
     resizeGrip:SetSize(16, 16)
     resizeGrip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 2, -2)
@@ -208,6 +289,17 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     local resizing = false
     local startCursorX, startCursorY, startSize
 
+    local function StopResizing(grip)
+        if not resizing then
+            return
+        end
+        resizing = false
+        grip:SetScript("OnUpdate", nil)
+        if SW.NotifyLayoutSettings then
+            SW.NotifyLayoutSettings()
+        end
+    end
+
     resizeGrip:SetScript("OnMouseDown", function(self, button)
         if button ~= "LeftButton" or not SW.unlocked then
             return
@@ -219,7 +311,8 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
         startCursorY = cy / scale
         startSize = SW.db.iconSize
         self:SetScript("OnUpdate", function()
-            if not resizing then
+            if not resizing or not SW.unlocked then
+                StopResizing(self)
                 return
             end
             local curScale = UIParent:GetEffectiveScale()
@@ -227,31 +320,15 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
             local dx = (nx / curScale) - startCursorX
             local dy = startCursorY - (ny / curScale)
             local delta = (dx + dy) * 0.5
-            local newSize = math.floor(SW.Clamp(startSize + delta, MIN_ICON_SIZE, MAX_ICON_SIZE) + 0.5)
+            local newSize = math.floor(SW.Clamp(startSize + delta, SW.MIN_ICON_SIZE, SW.MAX_ICON_SIZE) + 0.5)
             if newSize ~= SW.db.iconSize then
                 SW.SetIconSize(newSize)
             end
         end)
     end)
 
-    resizeGrip:SetScript("OnMouseUp", function(self)
-        if not resizing then
-            return
-        end
-        resizing = false
-        self:SetScript("OnUpdate", nil)
-        if SW.RefreshOptionsPanel then
-            SW.RefreshOptionsPanel()
-        end
-    end)
-
-    resizeGrip:SetScript("OnHide", function(self)
-        if resizing then
-            resizing = false
-            self:SetScript("OnUpdate", nil)
-        end
-    end)
-
+    resizeGrip:SetScript("OnMouseUp", StopResizing)
+    resizeGrip:SetScript("OnHide", StopResizing)
     frame.resizeGrip = resizeGrip
 
     -- Dragging while unlocked
@@ -267,8 +344,8 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
         local cx, cy = self:GetCenter()
         local ux, uy = UIParent:GetCenter()
         if cx and cy and ux and uy then
-            local x = math.floor((cx - ux) + 0.5)
-            local y = math.floor((cy - uy) + 0.5)
+            local x = math.floor(SW.Clamp((cx - ux) + 0.5, SW.POS_X_MIN, SW.POS_X_MAX))
+            local y = math.floor(SW.Clamp((cy - uy) + 0.5, SW.POS_Y_MIN, SW.POS_Y_MAX))
             SW.db[posKey] = {
                 point = "CENTER",
                 relativePoint = "CENTER",
@@ -277,10 +354,13 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
             }
             self:ClearAllPoints()
             self:SetPoint("CENTER", UIParent, "CENTER", x, y)
+            if SW.NotifyLayoutSettings then
+                SW.NotifyLayoutSettings()
+            end
         end
     end)
 
-    -- Right-click while unlocked to lock immediately
+    -- Right-click while unlocked locks immediately
     frame:SetScript("OnMouseUp", function(_, button)
         if SW.unlocked and button == "RightButton" then
             SW.SetUnlocked(false)
@@ -294,21 +374,20 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
             return
         end
         SW.SetIconSize(SW.db.iconSize + (delta > 0 and 2 or -2))
-        if SW.RefreshOptionsPanel then
-            SW.RefreshOptionsPanel()
+        if SW.NotifyLayoutSettings then
+            SW.NotifyLayoutSettings()
         end
     end)
 
-    -- Tooltip hint while unlocked
     frame:SetScript("OnEnter", function(self)
         if not SW.unlocked then
             return
         end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("SealWatch - " .. unlockLabelText, 0.96, 0.55, 0.73)
-        GameTooltip:AddLine("Left-drag: Move icon", 1, 1, 1)
-        GameTooltip:AddLine("Drag corner / Scroll wheel: Resize (" .. SW.db.iconSize .. "px)", 1, 1, 1)
-        GameTooltip:AddLine("Right-click: Lock", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine(string.format(L.TOOLTIP_ICON_TITLE, unlockLabelText), 0.96, 0.55, 0.73)
+        GameTooltip:AddLine(L.TOOLTIP_ICON_DRAG, 1, 1, 1)
+        GameTooltip:AddLine(string.format(L.TOOLTIP_ICON_RESIZE, SW.db.iconSize), 1, 1, 1)
+        GameTooltip:AddLine(L.TOOLTIP_ICON_LOCK, 0.7, 0.7, 0.7)
         GameTooltip:Show()
     end)
     frame:SetScript("OnLeave", function()
@@ -321,6 +400,10 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
         self:SetSize(size, size)
         self.goldGlow:UpdateLayout(size)
         self.redGlow:UpdateLayout(size)
+
+        if self.pipBar then
+            self.pipBar:UpdateLayout(size)
+        end
 
         local stackFontSize = math.max(12, math.floor(size * 0.38))
         self.stackText:SetFont(STANDARD_TEXT_FONT, stackFontSize, "OUTLINE")
@@ -336,6 +419,10 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     end
 
     function frame:SetUnlockVisuals(unlocked)
+        if not unlocked then
+            StopResizing(self.resizeGrip)
+            self:StopMovingOrSizing()
+        end
         self:SetFrameStrata(unlocked and "DIALOG" or "MEDIUM")
         self:EnableMouse(unlocked)
         self:EnableMouseWheel(unlocked)
@@ -347,18 +434,27 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     return frame
 end
 
--- Apply aura duration to Cooldown frame safely (12.0 DurationObject first, numeric fallback)
+function SW.ClearAuraCooldown(cooldown)
+    cooldown._swLastStart = nil
+    cooldown._swLastDuration = nil
+    cooldown:Clear()
+end
+
+-- Apply aura duration to Cooldown frame safely, avoiding redundant SetCooldown resets
 function SW.ApplyAuraCooldown(cooldown, aura)
     if not aura then
-        cooldown:Clear()
+        SW.ClearAuraCooldown(cooldown)
         return
     end
 
-    if aura.auraInstanceID and C_UnitAuras and C_UnitAuras.GetAuraDuration and cooldown.SetCooldownFromDurationObject then
+    local aurasSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret()
+    if not aurasSecret and aura.auraInstanceID and C_UnitAuras and C_UnitAuras.GetAuraDuration and cooldown.SetCooldownFromDurationObject then
         local ok, durationObj = pcall(C_UnitAuras.GetAuraDuration, "player", aura.auraInstanceID)
         if ok and durationObj then
             local setOk = pcall(cooldown.SetCooldownFromDurationObject, cooldown, durationObj)
             if setOk then
+                cooldown._swLastStart = nil
+                cooldown._swLastDuration = nil
                 return
             end
         end
@@ -369,16 +465,32 @@ function SW.ApplyAuraCooldown(cooldown, aura)
     if not SW.IsSecret(duration) and not SW.IsSecret(expirationTime)
         and type(duration) == "number" and type(expirationTime) == "number"
         and duration > 0 and expirationTime > 0 then
-        cooldown:SetCooldown(expirationTime - duration, duration)
+        local startTime = expirationTime - duration
+        local prevStart = cooldown._swLastStart
+        local prevDur = cooldown._swLastDuration
+        if not prevStart or not prevDur or math.abs(prevStart - startTime) > 0.05 or math.abs(prevDur - duration) > 0.05 then
+            cooldown._swLastStart = startTime
+            cooldown._swLastDuration = duration
+            cooldown:SetCooldown(startTime, duration)
+        end
     else
-        cooldown:Clear()
+        SW.ClearAuraCooldown(cooldown)
     end
+end
+
+-- Helper: size a button to fit localized text with generous padding
+local function FitButtonWidth(btn, minWidth)
+    local textWidth = btn:GetFontString() and btn:GetFontString():GetStringWidth() or 0
+    local width = math.max(minWidth or 92, math.ceil(textWidth) + 24)
+    btn:SetSize(width, 22)
+    return width
 end
 
 local function CreateUnlockBar()
     local bar = CreateFrame("Frame", "SealWatchUnlockBar", UIParent)
-    bar:SetSize(440, 62)
+    bar:SetHeight(64)
     bar:SetPoint("TOP", UIParent, "TOP", 0, -90)
+    bar:SetClampedToScreen(true)
     bar:SetFrameStrata("DIALOG")
     bar:SetMovable(true)
     bar:EnableMouse(true)
@@ -393,29 +505,25 @@ local function CreateUnlockBar()
     bar.border = CreateBorder(bar, 0.96, 0.55, 0.73, 0.9, 1, "BORDER")
 
     local text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    text:SetPoint("TOP", bar, "TOP", 0, -8)
-    text:SetText("|cffF48CBASealWatch Unlocked|r - Drag icons to move, corner/scroll to resize")
+    text:SetPoint("TOP", bar, "TOP", 0, -9)
+    text:SetText(L.UNLOCK_BAR_TITLE)
 
     local lockBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
-    lockBtn:SetSize(96, 22)
-    lockBtn:SetPoint("BOTTOM", bar, "BOTTOM", -156, 8)
-    lockBtn:SetText("Lock Icons")
+    lockBtn:SetText(L.BTN_LOCK_ICONS)
     lockBtn:SetScript("OnClick", function()
         SW.SetUnlocked(false)
     end)
 
     local alignBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
-    alignBtn:SetSize(96, 22)
-    alignBtn:SetPoint("BOTTOM", bar, "BOTTOM", -52, 8)
-    alignBtn:SetText("Align Icons")
+    alignBtn:SetText(L.BTN_ALIGN_ICONS)
     alignBtn:SetScript("OnClick", function()
         SW.AlignIconsToSeal()
     end)
     alignBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Align Icons", 0.96, 0.55, 0.73)
-        GameTooltip:AddLine("Matches Echo Stacks height and mirrors its", 1, 1, 1)
-        GameTooltip:AddLine("distance from center using Active Seal.", 1, 1, 1)
+        GameTooltip:AddLine(L.TOOLTIP_ALIGN_TITLE, 0.96, 0.55, 0.73)
+        GameTooltip:AddLine(L.TOOLTIP_ALIGN_LINE1, 1, 1, 1)
+        GameTooltip:AddLine(L.TOOLTIP_ALIGN_LINE2, 1, 1, 1)
         GameTooltip:Show()
     end)
     alignBtn:SetScript("OnLeave", function()
@@ -423,21 +531,42 @@ local function CreateUnlockBar()
     end)
 
     local resetBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
-    resetBtn:SetSize(96, 22)
-    resetBtn:SetPoint("BOTTOM", bar, "BOTTOM", 52, 8)
-    resetBtn:SetText("Reset")
+    resetBtn:SetText(L.BTN_RESET)
     resetBtn:SetScript("OnClick", function()
         SW.ResetLayout()
     end)
 
     local optsBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
-    optsBtn:SetSize(96, 22)
-    optsBtn:SetPoint("BOTTOM", bar, "BOTTOM", 156, 8)
-    optsBtn:SetText("Settings")
+    optsBtn:SetText(L.BTN_SETTINGS)
     optsBtn:SetScript("OnClick", function()
-        SW.SetUnlocked(false)
+        SW.SetUnlocked(false, true)
         SW.OpenOptions()
     end)
+
+    -- Dynamic horizontal layout so localized button labels never clip or overlap
+    local buttons = { lockBtn, alignBtn, resetBtn, optsBtn }
+    local gap = 8
+    local padX = 16
+    local totalBtnWidth = 0
+    for i, btn in ipairs(buttons) do
+        local w = FitButtonWidth(btn, 88)
+        totalBtnWidth = totalBtnWidth + w
+        if i > 1 then
+            totalBtnWidth = totalBtnWidth + gap
+        end
+    end
+
+    local titleWidth = (text:GetStringWidth() or 320) + (padX * 2)
+    local barWidth = math.max(totalBtnWidth + (padX * 2), titleWidth, 420)
+    bar:SetWidth(barWidth)
+
+    local startX = -totalBtnWidth * 0.5
+    local cursorX = startX
+    for _, btn in ipairs(buttons) do
+        local w = btn:GetWidth()
+        btn:SetPoint("BOTTOMLEFT", bar, "BOTTOM", cursorX, 8)
+        cursorX = cursorX + w + gap
+    end
 
     bar:Hide()
     return bar
@@ -448,8 +577,9 @@ function SW.CreateUI()
         return
     end
 
-    SW.sealFrame = CreateIconFrame("SealWatchSealFrame", "sealPos", "Active Seal")
-    SW.echoFrame = CreateIconFrame("SealWatchEchoFrame", "echoPos", "Echo Stacks")
+    SW.sealFrame = CreateIconFrame("SealWatchSealFrame", "sealPos", L.LABEL_ACTIVE_SEAL)
+    SW.echoFrame = CreateIconFrame("SealWatchEchoFrame", "echoPos", L.LABEL_ECHO_STACKS)
+    SW.echoFrame.pipBar = CreatePipBar(SW.echoFrame, SW.MAX_ECHO_STACKS)
     SW.unlockBar = CreateUnlockBar()
 
     SW.ApplyAllLayout()
@@ -459,7 +589,7 @@ function SW.ApplyAllLayout()
     if not SW.sealFrame or not SW.echoFrame then
         return
     end
-    local size = SW.Clamp(SW.db.iconSize or SW.DEFAULTS.iconSize, MIN_ICON_SIZE, MAX_ICON_SIZE)
+    local size = SW.Clamp(SW.db.iconSize or SW.DEFAULTS.iconSize, SW.MIN_ICON_SIZE, SW.MAX_ICON_SIZE)
     SW.db.iconSize = size
 
     SW.sealFrame:ApplySize(size)
@@ -469,7 +599,7 @@ function SW.ApplyAllLayout()
 end
 
 function SW.SetIconSize(size)
-    local clamped = math.floor(SW.Clamp(tonumber(size) or SW.DEFAULTS.iconSize, MIN_ICON_SIZE, MAX_ICON_SIZE) + 0.5)
+    local clamped = math.floor(SW.Clamp(tonumber(size) or SW.DEFAULTS.iconSize, SW.MIN_ICON_SIZE, SW.MAX_ICON_SIZE) + 0.5)
     SW.db.iconSize = clamped
     SW.ApplyAllLayout()
 end
@@ -479,7 +609,6 @@ function SW.AlignIconsToSeal()
     local sx = sealPos.x or SW.DEFAULTS.sealPos.x
     local sy = sealPos.y or SW.DEFAULTS.sealPos.y
 
-    -- If Active Seal is dead-center horizontally, give a sensible symmetric offset so icons don't overlap
     if math.abs(sx) < 1 then
         sx = -math.max(SW.db.iconSize or SW.DEFAULTS.iconSize, 64)
         SW.db.sealPos = {
@@ -498,7 +627,10 @@ function SW.AlignIconsToSeal()
     }
 
     SW.ApplyAllLayout()
-    SW.Print(string.format("Aligned Echo Stacks horizontally with Active Seal (distance: %d px, Y: %d).", math.abs(sx), sy))
+    if SW.NotifyLayoutSettings then
+        SW.NotifyLayoutSettings()
+    end
+    SW.Print(string.format(L.ICONS_ALIGNED, math.abs(sx), sy))
 end
 
 function SW.ResetLayout()
@@ -506,8 +638,8 @@ function SW.ResetLayout()
     SW.db.sealPos = SW.CopyDefaults(SW.DEFAULTS.sealPos, {})
     SW.db.echoPos = SW.CopyDefaults(SW.DEFAULTS.echoPos, {})
     SW.ApplyAllLayout()
-    if SW.RefreshOptionsPanel then
-        SW.RefreshOptionsPanel()
+    if SW.NotifyLayoutSettings then
+        SW.NotifyLayoutSettings()
     end
-    SW.Print("Positions and size reset to defaults.")
+    SW.Print(L.LAYOUT_RESET)
 end

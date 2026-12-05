@@ -1,4 +1,5 @@
 local _, SW = ...
+local L = SW.L
 
 local function UpdateButtonPosition(btn)
     if not btn or not Minimap then
@@ -25,6 +26,45 @@ function SW.UpdateMinimapButton()
     end
 end
 
+local function HandleLauncherClick(buttonName)
+    if buttonName == "RightButton" then
+        SW.SetUnlocked(not SW.unlocked)
+    elseif IsShiftKeyDown() then
+        if SW.testMode then
+            SW.SetTestMode(nil)
+        else
+            SW.SetTestMode("active")
+        end
+    else
+        SW.OpenOptions()
+    end
+end
+
+local function ShowLauncherTooltip(owner, includeDrag)
+    GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
+    GameTooltip:AddLine(SW.ADDON_NAME, 0.96, 0.55, 0.73)
+    GameTooltip:AddLine(L.MINIMAP_TIP_LEFT, 1, 1, 1)
+    GameTooltip:AddLine(L.MINIMAP_TIP_RIGHT, 1, 1, 1)
+    GameTooltip:AddLine(L.MINIMAP_TIP_SHIFT, 1, 1, 1)
+    if includeDrag then
+        GameTooltip:AddLine(L.MINIMAP_TIP_DRAG, 0.7, 0.7, 0.7)
+    end
+    GameTooltip:Show()
+end
+
+-- Global AddonCompartmentFrame callbacks (declared in SealWatch.toc)
+function SealWatch_OnAddonCompartmentClick(_, buttonName)
+    HandleLauncherClick(buttonName)
+end
+
+function SealWatch_OnAddonCompartmentEnter(_, button)
+    ShowLauncherTooltip(button, false)
+end
+
+function SealWatch_OnAddonCompartmentLeave()
+    GameTooltip:Hide()
+end
+
 function SW.CreateMinimapButton()
     if SW.minimapButton or not Minimap then
         return
@@ -38,13 +78,11 @@ function SW.CreateMinimapButton()
     btn:RegisterForDrag("LeftButton")
     btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
 
-    -- Circular dark background
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
     bg:SetSize(20, 20)
     bg:SetPoint("CENTER", btn, "CENTER", 0, 0)
 
-    -- Paladin Seal icon
     local icon = btn:CreateTexture(nil, "ARTWORK")
     icon:SetTexture(SW.TEXTURES.NO_SEAL)
     icon:SetSize(18, 18)
@@ -58,13 +96,11 @@ function SW.CreateMinimapButton()
     end
     btn.icon = icon
 
-    -- Standard Blizzard minimap button ring
     local border = btn:CreateTexture(nil, "OVERLAY")
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     border:SetSize(53, 53)
     border:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
 
-    -- Subtle press feedback
     btn:SetScript("OnMouseDown", function(self)
         self.icon:SetPoint("CENTER", self, "CENTER", 1, -1)
     end)
@@ -72,7 +108,6 @@ function SW.CreateMinimapButton()
         self.icon:SetPoint("CENTER", self, "CENTER", 0, 0)
     end)
 
-    -- Dragging around the minimap rim
     local isDragging = false
 
     btn:SetScript("OnDragStart", function(self)
@@ -103,33 +138,15 @@ function SW.CreateMinimapButton()
     btn:SetScript("OnDragStop", StopDragging)
     btn:SetScript("OnHide", StopDragging)
 
-    -- Click actions
     btn:SetScript("OnClick", function(_, button)
-        if button == "RightButton" then
-            SW.SetUnlocked(not SW.unlocked)
-        elseif IsShiftKeyDown() then
-            if SW.testMode then
-                SW.SetTestMode(nil)
-            else
-                SW.SetTestMode("active")
-            end
-        else
-            SW.OpenOptions()
-        end
+        HandleLauncherClick(button)
     end)
 
-    -- Tooltip
     btn:SetScript("OnEnter", function(self)
         if isDragging then
             return
         end
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine("SealWatch", 0.96, 0.55, 0.73)
-        GameTooltip:AddLine("Left-click: Open Settings", 1, 1, 1)
-        GameTooltip:AddLine("Right-click: Unlock / Lock Icons", 1, 1, 1)
-        GameTooltip:AddLine("Shift + Left-click: Toggle Preview", 1, 1, 1)
-        GameTooltip:AddLine("Drag: Move around Minimap", 0.7, 0.7, 0.7)
-        GameTooltip:Show()
+        ShowLauncherTooltip(self, true)
     end)
     btn:SetScript("OnLeave", function()
         GameTooltip:Hide()

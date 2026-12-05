@@ -5,9 +5,13 @@
 ## Version: @project-version@
 ## SavedVariables: SealWatchDB
 ## IconTexture: 135924
+## AddonCompartmentFunc: SealWatch_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: SealWatch_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: SealWatch_OnAddonCompartmentLeave
 ## X-Category: Combat
 ## X-Curse-Project-ID: 1852091
 
+Locales\Base.lua
 Data.lua
 UI.lua
 Minimap.lua

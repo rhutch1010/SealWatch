@@ -34,15 +34,9 @@ This repo is pre-configured with `.pkgmeta` and `.github/workflows/release.yml` 
 
 ---
 
-## Step 3: Add your CurseForge Project ID to `SealWatch.toc`
+## Step 3: CurseForge Project ID in `SealWatch.toc`
 
-Open `SealWatch.toc`, uncomment the `X-Curse-Project-ID` line, and paste your real numeric Project ID:
-
-```toc
-## X-Curse-Project-ID: 1234567
-```
-
-Commit and push that change to `main`.
+`SealWatch.toc` is already configured with `## X-Curse-Project-ID: 1852091`. Keep the CurseForge repository webhook **disabled** so GitHub Actions (`BigWigsMods/packager@v2`) is the sole uploader and does not conflict with duplicate webhook builds.
 
 ---
 

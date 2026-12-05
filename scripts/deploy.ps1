@@ -25,6 +25,7 @@ $ProgressPreference = "SilentlyContinue"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $AddonFiles = @(
     "SealWatch.toc",
+    "Locales\Base.lua",
     "Data.lua",
     "UI.lua",
     "Minimap.lua",
@@ -46,6 +47,10 @@ function Copy-AddonFiles {
             throw "Missing required addon file: $src"
         }
         $dst = Join-Path $Destination $file
+        $dstDir = Split-Path -Parent $dst
+        if (-not (Test-Path $dstDir)) {
+            New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
+        }
         if ($file -eq "SealWatch.toc" -and $Version -ne "") {
             $content = Get-Content -Path $src -Raw
             $content = $content.Replace("@project-version@", $Version)

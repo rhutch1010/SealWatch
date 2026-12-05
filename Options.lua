@@ -1,228 +1,224 @@
 local _, SW = ...
+local L = SW.L
 
-local controls = {}
+local LAYOUT_SETTING_VARS = {
+    "SEALWATCH_ICON_SIZE",
+    "SEALWATCH_SEAL_X",
+    "SEALWATCH_SEAL_Y",
+    "SEALWATCH_ECHO_X",
+    "SEALWATCH_ECHO_Y",
+}
 
-local function CreateCheckbox(parent, labelText, onClick)
-    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    cb:SetSize(24, 24)
-
-    local label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    label:SetPoint("LEFT", cb, "RIGHT", 6, 0)
-    label:SetText(labelText)
-    cb.label = label
-
-    cb:SetScript("OnClick", function(self)
-        onClick(self:GetChecked() and true or false)
-    end)
-
-    return cb
+local function AddSectionHeader(category, title, tooltip)
+    if CreateSettingsListSectionHeaderInitializer and Settings.RegisterInitializer then
+        local header = CreateSettingsListSectionHeaderInitializer(title, tooltip)
+        Settings.RegisterInitializer(category, header)
+    end
 end
 
--- Template-free slider so it works cleanly on WoW 12.0 / Forever 16001
-local function CreateSizeSlider(parent, minVal, maxVal, onValueChanged)
-    local container = CreateFrame("Frame", nil, parent)
-    container:SetSize(260, 44)
-
-    local label = container:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    label:SetPoint("TOPLEFT", container, "TOPLEFT", 0, 0)
-    label:SetText("Icon Size")
-
-    local valueText = container:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    valueText:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, 0)
-
-    local slider = CreateFrame("Slider", nil, container)
-    slider:SetOrientation("HORIZONTAL")
-    slider:EnableMouse(true)
-    slider:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -20)
-    slider:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, -20)
-    slider:SetHeight(16)
-    slider:SetMinMaxValues(minVal, maxVal)
-    slider:SetValueStep(1)
-    slider:SetObeyStepOnDrag(true)
-
-    local trackBorder = slider:CreateTexture(nil, "BACKGROUND", nil, 0)
-    trackBorder:SetColorTexture(0.45, 0.45, 0.5, 0.85)
-    trackBorder:SetHeight(8)
-    trackBorder:SetPoint("LEFT", slider, "LEFT", -1, 0)
-    trackBorder:SetPoint("RIGHT", slider, "RIGHT", 1, 0)
-
-    local track = slider:CreateTexture(nil, "BACKGROUND", nil, 1)
-    track:SetColorTexture(0.15, 0.15, 0.2, 0.95)
-    track:SetHeight(6)
-    track:SetPoint("LEFT", slider, "LEFT", 0, 0)
-    track:SetPoint("RIGHT", slider, "RIGHT", 0, 0)
-
-    local thumb = slider:CreateTexture(nil, "OVERLAY")
-    thumb:SetTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-    thumb:SetSize(24, 24)
-    slider:SetThumbTexture(thumb)
-
-    slider:SetScript("OnValueChanged", function(_, value)
-        local rounded = math.floor(value + 0.5)
-        valueText:SetText(rounded .. " px")
-        onValueChanged(rounded)
-    end)
-
-    container.slider = slider
-    container.valueText = valueText
-    return container
+local function AddActionButton(category, name, buttonText, onClick, tooltip)
+    if CreateSettingsButtonInitializer and Settings.RegisterInitializer then
+        local btnInit = CreateSettingsButtonInitializer(name, buttonText, onClick, tooltip, true)
+        Settings.RegisterInitializer(category, btnInit)
+    end
 end
 
-function SW.RefreshOptionsPanel()
-    if not SW.db then
+local function CreatePixelSlider(category, variable, name, tooltip, minVal, maxVal, step, defaultVal, getValue, setValue)
+    local setting = Settings.RegisterProxySetting(
+        category,
+        variable,
+        Settings.VarType.Number,
+        name,
+        defaultVal,
+        getValue,
+        setValue
+    )
+    local options = Settings.CreateSliderOptions(minVal, maxVal, step)
+    if MinimalSliderWithSteppersMixin and MinimalSliderWithSteppersMixin.Label and MinimalSliderWithSteppersMixin.Label.Right then
+        options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(val)
+            return string.format(L.FMT_PIXELS, math.floor(val + 0.5))
+        end)
+    end
+    Settings.CreateSlider(category, setting, options, tooltip)
+    return setting
+end
+
+function SW.NotifyLayoutSettings()
+    if not (Settings and Settings.NotifyUpdate) then
         return
     end
-    if controls.unlockBtn then
-        controls.unlockBtn:SetText(SW.unlocked and "Lock Icons" or "Unlock & Move Icons")
-    end
-    if controls.onlyInCombat then
-        controls.onlyInCombat:SetChecked(SW.db.onlyInCombat)
-    end
-    if controls.showNoSealWarning then
-        controls.showNoSealWarning:SetChecked(SW.db.showNoSealWarning)
-    end
-    if controls.glowAtMaxStacks then
-        controls.glowAtMaxStacks:SetChecked(SW.db.glowAtMaxStacks)
-    end
-    if controls.soundAtMaxStacks then
-        controls.soundAtMaxStacks:SetChecked(SW.db.soundAtMaxStacks)
-    end
-    if controls.showMinimapButton then
-        controls.showMinimapButton:SetChecked(SW.db.showMinimapButton)
-    end
-    if controls.sizeSlider then
-        controls.sizeSlider.slider:SetValue(SW.db.iconSize)
-        controls.sizeSlider.valueText:SetText(SW.db.iconSize .. " px")
+    for _, varName in ipairs(LAYOUT_SETTING_VARS) do
+        Settings.NotifyUpdate(varName)
     end
 end
 
 function SW.CreateOptionsPanel()
-    if SW.optionsPanel then
+    if SW.settingsCategory then
         return
     end
 
-    local panel = CreateFrame("Frame", "SealWatchOptionsPanel", UIParent)
-    panel.name = "SealWatch"
+    if not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterAddOnCategory) then
+        return
+    end
 
-    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("SealWatch")
+    local category = Settings.RegisterVerticalLayoutCategory(SW.ADDON_NAME)
 
-    local subtitle = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-    subtitle:SetText("Tracks your active Paladin Seal (left) and Unsealed Wrath Echo stacks (right).")
+    if not SW.IS_PALADIN then
+        AddSectionHeader(category, L.PALADIN_ONLY_NOTICE)
+        Settings.RegisterAddOnCategory(category)
+        SW.settingsCategory = category
+        return
+    end
 
-    -- Action buttons row
-    local unlockBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    unlockBtn:SetSize(160, 26)
-    unlockBtn:SetPoint("TOPLEFT", subtitle, "BOTTOMLEFT", 0, -18)
-    unlockBtn:SetText("Unlock & Move Icons")
-    unlockBtn:SetScript("OnClick", function()
-        SW.SetUnlocked(not SW.unlocked)
-    end)
-    controls.unlockBtn = unlockBtn
+    -- Section 1: Display & Alerts
+    AddSectionHeader(category, L.SECTION_DISPLAY)
 
-    local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    resetBtn:SetSize(140, 26)
-    resetBtn:SetPoint("LEFT", unlockBtn, "RIGHT", 10, 0)
-    resetBtn:SetText("Reset Layout")
-    resetBtn:SetScript("OnClick", function()
-        SW.ResetLayout()
-    end)
-
-    -- Icon size slider
-    local sizeSlider = CreateSizeSlider(panel, SW.MIN_ICON_SIZE, SW.MAX_ICON_SIZE, function(val)
-        if SW.db and SW.db.iconSize ~= val then
-            SW.SetIconSize(val)
-        end
-    end)
-    sizeSlider:SetPoint("TOPLEFT", unlockBtn, "BOTTOMLEFT", 0, -22)
-    controls.sizeSlider = sizeSlider
-
-    -- Checkboxes
-    local onlyInCombat = CreateCheckbox(panel, "Only show in combat", function(checked)
-        SW.db.onlyInCombat = checked
+    local onlyInCombat = Settings.RegisterAddOnSetting(
+        category, "SEALWATCH_ONLY_IN_COMBAT", "onlyInCombat", SW.db,
+        Settings.VarType.Boolean, L.OPT_ONLY_IN_COMBAT, SW.DEFAULTS.onlyInCombat
+    )
+    onlyInCombat:SetValueChangedCallback(function()
         SW.UpdateDisplay()
     end)
-    onlyInCombat:SetPoint("TOPLEFT", sizeSlider, "BOTTOMLEFT", -2, -16)
-    controls.onlyInCombat = onlyInCombat
+    Settings.CreateCheckbox(category, onlyInCombat, L.OPT_ONLY_IN_COMBAT_TIP)
 
-    local showNoSealWarning = CreateCheckbox(panel, "Show warning when in combat with no active Seal", function(checked)
-        SW.db.showNoSealWarning = checked
+    local noSealWarning = Settings.RegisterAddOnSetting(
+        category, "SEALWATCH_NO_SEAL_WARNING", "showNoSealWarning", SW.db,
+        Settings.VarType.Boolean, L.OPT_NO_SEAL_WARNING, SW.DEFAULTS.showNoSealWarning
+    )
+    noSealWarning:SetValueChangedCallback(function()
         SW.UpdateDisplay()
     end)
-    showNoSealWarning:SetPoint("TOPLEFT", onlyInCombat, "BOTTOMLEFT", 0, -8)
-    controls.showNoSealWarning = showNoSealWarning
+    Settings.CreateCheckbox(category, noSealWarning, L.OPT_NO_SEAL_WARNING_TIP)
 
-    local glowAtMaxStacks = CreateCheckbox(panel, "Glow Echo icon at 3 stacks (time to swap Seals)", function(checked)
-        SW.db.glowAtMaxStacks = checked
+    local glowAtMax = Settings.RegisterAddOnSetting(
+        category, "SEALWATCH_GLOW_MAX_STACKS", "glowAtMaxStacks", SW.db,
+        Settings.VarType.Boolean, L.OPT_GLOW_MAX_STACKS, SW.DEFAULTS.glowAtMaxStacks
+    )
+    glowAtMax:SetValueChangedCallback(function()
         SW.UpdateDisplay()
     end)
-    glowAtMaxStacks:SetPoint("TOPLEFT", showNoSealWarning, "BOTTOMLEFT", 0, -8)
-    controls.glowAtMaxStacks = glowAtMaxStacks
+    Settings.CreateCheckbox(category, glowAtMax, L.OPT_GLOW_MAX_STACKS_TIP)
 
-    local soundAtMaxStacks = CreateCheckbox(panel, "Play subtle alert sound when reaching 3 Echo stacks", function(checked)
-        SW.db.soundAtMaxStacks = checked
-    end)
-    soundAtMaxStacks:SetPoint("TOPLEFT", glowAtMaxStacks, "BOTTOMLEFT", 0, -8)
-    controls.soundAtMaxStacks = soundAtMaxStacks
+    local soundAtMax = Settings.RegisterAddOnSetting(
+        category, "SEALWATCH_SOUND_MAX_STACKS", "soundAtMaxStacks", SW.db,
+        Settings.VarType.Boolean, L.OPT_SOUND_MAX_STACKS, SW.DEFAULTS.soundAtMaxStacks
+    )
+    Settings.CreateCheckbox(category, soundAtMax, L.OPT_SOUND_MAX_STACKS_TIP)
 
-    local showMinimapButton = CreateCheckbox(panel, "Show Minimap button", function(checked)
-        SW.db.showMinimapButton = checked
+    local showMinimap = Settings.RegisterAddOnSetting(
+        category, "SEALWATCH_SHOW_MINIMAP", "showMinimapButton", SW.db,
+        Settings.VarType.Boolean, L.OPT_SHOW_MINIMAP, SW.DEFAULTS.showMinimapButton
+    )
+    showMinimap:SetValueChangedCallback(function()
         if SW.UpdateMinimapButton then
             SW.UpdateMinimapButton()
         end
     end)
-    showMinimapButton:SetPoint("TOPLEFT", soundAtMaxStacks, "BOTTOMLEFT", 0, -8)
-    controls.showMinimapButton = showMinimapButton
+    Settings.CreateCheckbox(category, showMinimap, L.OPT_SHOW_MINIMAP_TIP)
 
-    -- Slash commands reference
-    local helpHeader = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    helpHeader:SetPoint("TOPLEFT", showMinimapButton, "BOTTOMLEFT", 2, -22)
-    helpHeader:SetText("Slash Commands")
+    -- Section 2: Icon Size & Position (also makes layout fully reachable via Gamepad SmartNavigation)
+    AddSectionHeader(category, L.SECTION_LAYOUT)
 
-    local helpBody = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    helpBody:SetPoint("TOPLEFT", helpHeader, "BOTTOMLEFT", 0, -6)
-    helpBody:SetJustifyH("LEFT")
-    helpBody:SetText(
-        "/seal unlock   - Unlock icons to drag & resize (right-click to lock)\n" ..
-        "/seal align    - Align & mirror Echo Stacks to Active Seal\n" ..
-        "/seal size <N> - Set icon size (" .. SW.MIN_ICON_SIZE .. "-" .. SW.MAX_ICON_SIZE .. " px)\n" ..
-        "/seal test     - Toggle combat preview (or '/seal test noseal')\n" ..
-        "/seal minimap  - Toggle the minimap button\n" ..
-        "/seal reset    - Reset positions and size to defaults\n" ..
-        "/seal debug    - List current player buffs & Spell IDs in chat"
+    CreatePixelSlider(
+        category, "SEALWATCH_ICON_SIZE", L.OPT_ICON_SIZE, L.OPT_ICON_SIZE_TIP,
+        SW.MIN_ICON_SIZE, SW.MAX_ICON_SIZE, 1, SW.DEFAULTS.iconSize,
+        function()
+            return SW.db.iconSize
+        end,
+        function(val)
+            SW.SetIconSize(val)
+        end
     )
 
-    panel.refresh = SW.RefreshOptionsPanel
-    panel:SetScript("OnShow", SW.RefreshOptionsPanel)
+    CreatePixelSlider(
+        category, "SEALWATCH_SEAL_X", L.OPT_SEAL_X, L.OPT_SEAL_X_TIP,
+        SW.POS_X_MIN, SW.POS_X_MAX, 5, SW.DEFAULTS.sealPos.x,
+        function()
+            return SW.db.sealPos.x
+        end,
+        function(val)
+            SW.db.sealPos.x = math.floor(SW.Clamp(val, SW.POS_X_MIN, SW.POS_X_MAX) + 0.5)
+            SW.ApplyAllLayout()
+        end
+    )
 
-    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-        local category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
-        Settings.RegisterAddOnCategory(category)
-        SW.settingsCategory = category
-    elseif InterfaceOptions_AddCategory then
-        InterfaceOptions_AddCategory(panel)
-    end
+    CreatePixelSlider(
+        category, "SEALWATCH_SEAL_Y", L.OPT_SEAL_Y, L.OPT_SEAL_Y_TIP,
+        SW.POS_Y_MIN, SW.POS_Y_MAX, 5, SW.DEFAULTS.sealPos.y,
+        function()
+            return SW.db.sealPos.y
+        end,
+        function(val)
+            SW.db.sealPos.y = math.floor(SW.Clamp(val, SW.POS_Y_MIN, SW.POS_Y_MAX) + 0.5)
+            SW.ApplyAllLayout()
+        end
+    )
 
-    SW.optionsPanel = panel
-    SW.RefreshOptionsPanel()
+    CreatePixelSlider(
+        category, "SEALWATCH_ECHO_X", L.OPT_ECHO_X, L.OPT_ECHO_X_TIP,
+        SW.POS_X_MIN, SW.POS_X_MAX, 5, SW.DEFAULTS.echoPos.x,
+        function()
+            return SW.db.echoPos.x
+        end,
+        function(val)
+            SW.db.echoPos.x = math.floor(SW.Clamp(val, SW.POS_X_MIN, SW.POS_X_MAX) + 0.5)
+            SW.ApplyAllLayout()
+        end
+    )
+
+    CreatePixelSlider(
+        category, "SEALWATCH_ECHO_Y", L.OPT_ECHO_Y, L.OPT_ECHO_Y_TIP,
+        SW.POS_Y_MIN, SW.POS_Y_MAX, 5, SW.DEFAULTS.echoPos.y,
+        function()
+            return SW.db.echoPos.y
+        end,
+        function(val)
+            SW.db.echoPos.y = math.floor(SW.Clamp(val, SW.POS_Y_MIN, SW.POS_Y_MAX) + 0.5)
+            SW.ApplyAllLayout()
+        end
+    )
+
+    -- Section 3: Quick Actions
+    AddSectionHeader(category, L.SECTION_ACTIONS)
+
+    AddActionButton(category, L.OPT_ACTION_UNLOCK, L.BTN_UNLOCK_ICONS, function()
+        SW.SetUnlocked(not SW.unlocked)
+    end, L.OPT_ACTION_UNLOCK_TIP)
+
+    AddActionButton(category, L.OPT_ACTION_ALIGN, L.BTN_ALIGN_ICONS, function()
+        SW.AlignIconsToSeal()
+    end, L.OPT_ACTION_ALIGN_TIP)
+
+    AddActionButton(category, L.OPT_ACTION_TEST, L.OPT_ACTION_TEST, function()
+        if SW.testMode then
+            SW.SetTestMode(nil)
+        else
+            SW.SetTestMode("active")
+        end
+    end, L.OPT_ACTION_TEST_TIP)
+
+    AddActionButton(category, L.OPT_ACTION_RESET, L.BTN_RESET_LAYOUT, function()
+        SW.ResetLayout()
+    end, L.OPT_ACTION_RESET_TIP)
+
+    Settings.RegisterAddOnCategory(category)
+    SW.settingsCategory = category
 end
 
 function SW.OpenOptions()
+    if InCombatLockdown() then
+        SW.Print(L.CANNOT_OPEN_IN_COMBAT)
+        return
+    end
     if Settings and Settings.OpenToCategory and SW.settingsCategory then
-        local catId = SW.settingsCategory.GetID and SW.settingsCategory:GetID() or SW.settingsCategory.ID
+        local catId = SW.settingsCategory:GetID()
         if catId then
             Settings.OpenToCategory(catId)
             return
         end
     end
-    if InterfaceOptionsFrame_OpenToCategory and SW.optionsPanel then
-        InterfaceOptionsFrame_OpenToCategory(SW.optionsPanel)
-        InterfaceOptionsFrame_OpenToCategory(SW.optionsPanel)
-    else
-        SW.Print("Use /seal unlock, /seal size <28-128>, /seal test, /seal reset, or /seal debug.")
-    end
+    SW.Print(L.OPTIONS_UNAVAILABLE)
 end
 
 function SW.RegisterSlashCommands()
@@ -243,26 +239,40 @@ function SW.RegisterSlashCommands()
             SW.SetUnlocked(false)
         elseif cmd == "toggle" then
             SW.SetUnlocked(not SW.unlocked)
+        elseif cmd == "align" or cmd == "mirror" then
+            if SW.IS_PALADIN then
+                SW.AlignIconsToSeal()
+            else
+                SW.Print(L.PALADIN_ONLY_NOTICE)
+            end
         elseif cmd == "size" then
             local num = tonumber(arg)
             if not num then
-                SW.Print("Usage: /seal size <" .. SW.MIN_ICON_SIZE .. "-" .. SW.MAX_ICON_SIZE .. "> (current: " .. SW.db.iconSize .. ")")
+                SW.Print(string.format(L.USAGE_SIZE, SW.MIN_ICON_SIZE, SW.MAX_ICON_SIZE, SW.db.iconSize))
             else
                 SW.SetIconSize(num)
-                SW.RefreshOptionsPanel()
-                SW.Print("Icon size set to " .. SW.db.iconSize .. " px.")
+                SW.NotifyLayoutSettings()
+                SW.Print(string.format(L.SIZE_SET, SW.db.iconSize))
             end
         elseif cmd == "reset" then
-            SW.ResetLayout()
-        elseif cmd == "align" or cmd == "mirror" then
-            SW.AlignIconsToSeal()
+            if SW.IS_PALADIN then
+                SW.ResetLayout()
+            else
+                SW.Print(L.PALADIN_ONLY_NOTICE)
+            end
         elseif cmd == "minimap" then
+            if not SW.IS_PALADIN then
+                SW.Print(L.PALADIN_ONLY_NOTICE)
+                return
+            end
             SW.db.showMinimapButton = not SW.db.showMinimapButton
             if SW.UpdateMinimapButton then
                 SW.UpdateMinimapButton()
             end
-            SW.RefreshOptionsPanel()
-            SW.Print("Minimap button " .. (SW.db.showMinimapButton and "shown." or "hidden."))
+            if Settings and Settings.NotifyUpdate then
+                Settings.NotifyUpdate("SEALWATCH_SHOW_MINIMAP")
+            end
+            SW.Print(SW.db.showMinimapButton and L.MINIMAP_SHOWN or L.MINIMAP_HIDDEN)
         elseif cmd == "test" then
             if arg == "noseal" then
                 SW.SetTestMode("noseal")
@@ -274,7 +284,7 @@ function SW.RegisterSlashCommands()
         elseif cmd == "debug" then
             SW.DumpPlayerBuffs()
         else
-            SW.Print("Commands: /seal, /seal unlock, /seal lock, /seal size <28-128>, /seal test [noseal], /seal reset, /seal debug")
+            SW.Print(string.format(L.SLASH_HELP, SW.MIN_ICON_SIZE, SW.MAX_ICON_SIZE))
         end
     end
 end
