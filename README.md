@@ -11,6 +11,7 @@ A lightweight **World of Warcraft: Forever** (`Interface: 16001`) addon for Pala
 - **Combat-Only by Default:** Stays hidden out of combat to keep your screen clean (configurable in Options).
 - **Draggable, Resizable & Symmetrical:** Unlock to drag each icon independently, resize via corner grip, scroll wheel, or slider, and click **Align Icons** to mirror Echo Stacks evenly opposite your Active Seal.
 - **Minimap Button & Addon Compartment:** Left-click for Settings, right-click to unlock/lock, Shift + Left-click for preview, drag around the rim — also registered in Blizzard's Addon Compartment.
+- **Native Combat Aura Tracking:** Powered by WoW: Forever's official `Blizzard_AuraContainer` (`CustomAuraContainerTemplate`) so Seal timers, Echo stacks, and the 3-stack glow stay 100% synced with live server buffs in combat.
 - **Native Blizzard Settings & Controller Ready:** Built on Blizzard's vertical Settings layout with Settings Search, working Defaults, and X/Y/Size sliders for keyboard and controller players.
 
 ## Slash Commands
@@ -26,7 +27,7 @@ A lightweight **World of Warcraft: Forever** (`Interface: 16001`) addon for Pala
 | `/seal test noseal` | Preview the in-combat No Seal warning |
 | `/seal minimap` | Toggle the minimap button |
 | `/seal reset` | Reset icon positions and size to defaults |
-| `/seal debug` | Open the copyable debug popup (Seal/Echo state, swings & combat events) |
+| `/seal debug` | Open the copyable debug popup (`AuraContainer` status, discovered Seal/Echo IDs & buffs) |
 
 ## Local Testing (Windows)
 

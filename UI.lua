@@ -1,7 +1,7 @@
 local _, SW = ...
 local L = SW.L
 
--- Helper: create a crisp solid border around a frame
+-- Helper: create a crisp solid outer border around a frame
 local function CreateBorder(parent, r, g, b, a, thickness, layer)
     local t = thickness or 2
     local drawLayer = layer or "OVERLAY"
@@ -48,67 +48,76 @@ local function CreateBorder(parent, r, g, b, a, thickness, layer)
     return border
 end
 
--- Helper: create a zero-taint animated pulsing glow overlay positioned BELOW textOverlay
-local function CreatePulseGlow(parent, frameLevel, r, g, b)
-    local glow = CreateFrame("Frame", nil, parent)
-    glow:SetAllPoints(parent)
-    glow:SetFrameLevel(frameLevel)
+-- Helper: create an inset solid border strictly INSIDE a frame's bounds (never leaks outside)
+local function CreateInsetBorder(parent, r, g, b, a, thickness, layer)
+    local t = thickness or 3
+    local drawLayer = layer or "ARTWORK"
 
-    local halo = glow:CreateTexture(nil, "ARTWORK")
-    halo:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-    halo:SetBlendMode("ADD")
-    halo:SetVertexColor(r, g, b, 1)
-    halo:SetPoint("CENTER", glow, "CENTER", 0, 0)
-    glow.halo = halo
+    local top = parent:CreateTexture(nil, drawLayer)
+    top:SetColorTexture(r, g, b, a)
+    top:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+    top:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0)
+    top:SetHeight(t)
 
-    glow.border = CreateBorder(glow, r, g, b, 1, 2, "ARTWORK")
+    local bottom = parent:CreateTexture(nil, drawLayer)
+    bottom:SetColorTexture(r, g, b, a)
+    bottom:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 0, 0)
+    bottom:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
+    bottom:SetHeight(t)
 
-    local ag = glow:CreateAnimationGroup()
+    local left = parent:CreateTexture(nil, drawLayer)
+    left:SetColorTexture(r, g, b, a)
+    left:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -t)
+    left:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 0, t)
+    left:SetWidth(t)
+
+    local right = parent:CreateTexture(nil, drawLayer)
+    right:SetColorTexture(r, g, b, a)
+    right:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -t)
+    right:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, t)
+    right:SetWidth(t)
+
+    return { top, bottom, left, right }
+end
+
+-- Helper: create a smooth repeating alpha pulse animation on a frame
+local function AttachAlphaPulse(frame, minAlpha, duration)
+    local ag = frame:CreateAnimationGroup()
     ag:SetLooping("REPEAT")
 
     local fadeOut = ag:CreateAnimation("Alpha")
     fadeOut:SetFromAlpha(1.0)
-    fadeOut:SetToAlpha(0.45)
-    fadeOut:SetDuration(0.55)
+    fadeOut:SetToAlpha(minAlpha or 0.45)
+    fadeOut:SetDuration(duration or 0.55)
     fadeOut:SetSmoothing("IN_OUT")
     fadeOut:SetOrder(1)
 
     local fadeIn = ag:CreateAnimation("Alpha")
-    fadeIn:SetFromAlpha(0.45)
+    fadeIn:SetFromAlpha(minAlpha or 0.45)
     fadeIn:SetToAlpha(1.0)
-    fadeIn:SetDuration(0.55)
+    fadeIn:SetDuration(duration or 0.55)
     fadeIn:SetSmoothing("IN_OUT")
     fadeIn:SetOrder(2)
 
-    glow.anim = ag
-
-    function glow:UpdateLayout(size)
-        local haloSize = math.floor(size * 1.72)
-        self.halo:SetSize(haloSize, haloSize)
-    end
-
-    function glow:SetActive(active)
-        if active then
-            if not self:IsShown() then
-                self:Show()
-            end
-            if not self.anim:IsPlaying() then
-                self.anim:Play()
-            end
-        else
-            if self.anim:IsPlaying() then
-                self.anim:Stop()
-            end
-            self:Hide()
-        end
-    end
-
-    glow:Hide()
-    return glow
+    return ag
 end
 
--- Helper: create 3 segmented glowing pip bars directly underneath an icon frame
-local function CreatePipBar(parent, count)
+-- Helper: configure a standard aura cooldown widget
+local function CreateAuraCooldown(name, parent, anchorTarget)
+    local cd = CreateFrame("Cooldown", name, parent, "CooldownFrameTemplate")
+    cd:SetAllPoints(anchorTarget or parent)
+    cd:SetReverse(true)
+    cd:SetDrawEdge(true)
+    cd:SetDrawBling(false)
+    cd:SetHideCountdownNumbers(false)
+    if cd.SetUseAuraDisplayTime then
+        cd:SetUseAuraDisplayTime(true)
+    end
+    return cd
+end
+
+-- Helper: create 3 segmented glowing pip bars for Preview/Unlock mode
+local function CreatePreviewPipBar(parent, count)
     local container = CreateFrame("Frame", nil, parent)
     container:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 0, -4)
     container:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", 0, -4)
@@ -118,38 +127,30 @@ local function CreatePipBar(parent, count)
     for i = 1, count do
         local pip = CreateFrame("Frame", nil, container)
 
-        -- Dark recessed slot background
         local bg = pip:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints(pip)
         bg:SetColorTexture(0.08, 0.08, 0.11, 0.90)
         pip.bg = bg
 
-        -- Crisp 1px dark outer border
-        pip.border = CreateBorder(pip, 0, 0, 0, 0.95, 1, "BORDER")
+        pip.border = CreateBorder(pip, 1.0, 0.82, 0.15, 1.0, 1, "BORDER")
 
-        -- Lit bar fill
         local fill = pip:CreateTexture(nil, "ARTWORK")
         fill:SetAllPoints(pip)
         fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
-        fill:SetVertexColor(1.0, 0.72, 0.18, 1.0)
-        fill:Hide()
+        fill:SetVertexColor(1.0, 0.90, 0.28, 1.0)
         pip.fill = fill
 
-        -- Subtle top specular shine on lit pips
         local shine = pip:CreateTexture(nil, "OVERLAY")
         shine:SetPoint("TOPLEFT", pip, "TOPLEFT", 0, 0)
         shine:SetPoint("TOPRIGHT", pip, "TOPRIGHT", 0, 0)
         shine:SetHeight(2)
         shine:SetColorTexture(1, 0.96, 0.75, 0.45)
-        shine:Hide()
         pip.shine = shine
 
-        -- Extra additive glow at max stacks (3/3)
         local maxGlow = pip:CreateTexture(nil, "OVERLAY")
         maxGlow:SetAllPoints(pip)
         maxGlow:SetBlendMode("ADD")
         maxGlow:SetColorTexture(1.0, 0.85, 0.2, 0.35)
-        maxGlow:Hide()
         pip.maxGlow = maxGlow
 
         pips[i] = pip
@@ -177,31 +178,155 @@ local function CreatePipBar(parent, count)
         end
     end
 
-    function container:SetStacks(stacks, isMax)
-        local n = tonumber(stacks) or 0
-        for i, pip in ipairs(self.pips) do
-            local active = (i <= n)
-            pip.fill:SetShown(active)
-            pip.shine:SetShown(active)
-            pip.maxGlow:SetShown(active and isMax)
-            if active then
-                if isMax then
-                    pip.fill:SetVertexColor(1.0, 0.90, 0.28, 1.0)
-                    pip.border:SetColor(1.0, 0.82, 0.15, 1.0)
-                else
-                    pip.fill:SetVertexColor(1.0, 0.70, 0.15, 1.0)
-                    pip.border:SetColor(0, 0, 0, 0.95)
-                end
-            else
-                pip.border:SetColor(0, 0, 0, 0.95)
-            end
-        end
-    end
-
     return container
 end
 
--- Create one icon tracker widget (used for both Active Seal and Echo Stacks)
+-- Create the pulsing crimson NO SEAL warning layer strictly INSIDE sealFrame
+-- When a Seal buff is active, the opaque Blizzard AuraSlot covers 100% of this layer automatically
+local function CreateNoSealLayer(parent)
+    local layer = CreateFrame("Frame", nil, parent)
+    layer:SetAllPoints(parent)
+    layer:SetFrameLevel(parent:GetFrameLevel() + 1)
+
+    local bg = layer:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(layer)
+    bg:SetColorTexture(0.18, 0.02, 0.02, 0.94)
+
+    local icon = layer:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints(layer)
+    icon:SetTexture(SW.TEXTURES.NO_SEAL)
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    icon:SetDesaturated(true)
+    icon:SetVertexColor(1, 0.32, 0.32, 0.85)
+
+    -- Pulsing inner red glow + inset red border (never extends outside sealFrame)
+    local pulseFrame = CreateFrame("Frame", nil, layer)
+    pulseFrame:SetAllPoints(layer)
+    pulseFrame:SetFrameLevel(layer:GetFrameLevel() + 1)
+
+    local redWash = pulseFrame:CreateTexture(nil, "ARTWORK")
+    redWash:SetAllPoints(pulseFrame)
+    redWash:SetBlendMode("ADD")
+    redWash:SetColorTexture(0.95, 0.12, 0.12, 0.28)
+
+    CreateInsetBorder(pulseFrame, 1.0, 0.16, 0.16, 1.0, 3, "OVERLAY")
+    layer.pulseAnim = AttachAlphaPulse(pulseFrame, 0.35, 0.50)
+
+    local textFrame = CreateFrame("Frame", nil, layer)
+    textFrame:SetAllPoints(layer)
+    textFrame:SetFrameLevel(layer:GetFrameLevel() + 2)
+
+    local alertText = textFrame:CreateFontString(nil, "OVERLAY")
+    alertText:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
+    alertText:SetPoint("CENTER", textFrame, "CENTER", 0, 0)
+    alertText:SetJustifyH("CENTER")
+    alertText:SetTextColor(1, 0.25, 0.25, 1)
+    alertText:SetText(L.ALERT_NO_SEAL)
+    layer.alertText = alertText
+
+    function layer:UpdateLayout(size)
+        local alertFontSize = math.max(9, math.floor(size * 0.22))
+        self.alertText:SetFont(STANDARD_TEXT_FONT, alertFontSize, "OUTLINE")
+    end
+
+    function layer:SetActive(active)
+        if active then
+            if not self:IsShown() then
+                self:Show()
+            end
+            if not self.pulseAnim:IsPlaying() then
+                self.pulseAnim:Play()
+            end
+        else
+            if self.pulseAnim:IsPlaying() then
+                self.pulseAnim:Stop()
+            end
+            self:Hide()
+        end
+    end
+
+    layer:Hide()
+    return layer
+end
+
+-- Create the interactive preview layer shown ONLY during Unlock or /seal test
+local function CreatePreviewLayer(parent, frameName, textureID, withPipsAndGlow)
+    local layer = CreateFrame("Frame", nil, parent)
+    layer:SetAllPoints(parent)
+    layer:SetFrameLevel(parent:GetFrameLevel() + 8)
+
+    local bg = layer:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(layer)
+    bg:SetColorTexture(0.05, 0.05, 0.05, 0.90)
+
+    local icon = layer:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints(layer)
+    icon:SetTexture(textureID)
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    layer.icon = icon
+
+    layer.border = CreateBorder(layer, 0, 0, 0, 0.95, 2, "BORDER")
+    layer.cooldown = CreateAuraCooldown(frameName .. "PreviewCooldown", layer, icon)
+
+    if withPipsAndGlow then
+        local glow = CreateFrame("Frame", nil, layer)
+        glow:SetAllPoints(layer)
+        glow:SetFrameLevel(layer.cooldown:GetFrameLevel() + 1)
+
+        local halo = glow:CreateTexture(nil, "ARTWORK")
+        halo:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        halo:SetBlendMode("ADD")
+        halo:SetVertexColor(1.0, 0.82, 0.12, 1)
+        halo:SetPoint("CENTER", glow, "CENTER", 0, 0)
+        glow.halo = halo
+
+        glow.border = CreateBorder(glow, 1.0, 0.82, 0.12, 1, 2, "ARTWORK")
+        glow.anim = AttachAlphaPulse(glow, 0.45, 0.55)
+        layer.goldGlow = glow
+
+        layer.pipBar = CreatePreviewPipBar(layer, SW.MAX_ECHO_STACKS)
+    end
+
+    function layer:UpdateLayout(size)
+        if self.goldGlow then
+            local haloSize = math.floor(size * 1.72)
+            self.goldGlow.halo:SetSize(haloSize, haloSize)
+        end
+        if self.pipBar then
+            self.pipBar:UpdateLayout(size)
+        end
+    end
+
+    function layer:ShowPreview(duration, remaining, showGlow)
+        local startTime = GetTime() - (duration - remaining)
+        self.cooldown:SetCooldown(startTime, duration)
+        if self.goldGlow then
+            local active = showGlow and true or false
+            self.goldGlow:SetShown(active)
+            if active then
+                if not self.goldGlow.anim:IsPlaying() then
+                    self.goldGlow.anim:Play()
+                end
+            elseif self.goldGlow.anim:IsPlaying() then
+                self.goldGlow.anim:Stop()
+            end
+        end
+        self:Show()
+    end
+
+    function layer:HidePreview()
+        self.cooldown:Clear()
+        if self.goldGlow and self.goldGlow.anim:IsPlaying() then
+            self.goldGlow.anim:Stop()
+        end
+        self:Hide()
+    end
+
+    layer:Hide()
+    return layer
+end
+
+-- Create one outer icon anchor frame (handles dragging, resizing, positioning, unlock chrome)
 local function CreateIconFrame(frameName, posKey, unlockLabelText)
     local frame = CreateFrame("Frame", frameName, UIParent)
     frame:SetSize(SW.DEFAULTS.iconSize, SW.DEFAULTS.iconSize)
@@ -210,58 +335,19 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     frame:SetMovable(true)
     frame:EnableMouse(false)
 
-    local bg = frame:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints(frame)
-    bg:SetColorTexture(0.05, 0.05, 0.05, 0.85)
-    frame.bg = bg
+    -- Live AuraContainer holder (showing/hiding this regular Frame is always combat-safe)
+    local liveHolder = CreateFrame("Frame", nil, frame)
+    liveHolder:SetAllPoints(frame)
+    liveHolder:SetFrameLevel(frame:GetFrameLevel() + 4)
+    frame.liveHolder = liveHolder
 
-    local icon = frame:CreateTexture(nil, "ARTWORK")
-    icon:SetAllPoints(frame)
-    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    frame.icon = icon
+    -- Unlock chrome stays strictly above everything
+    local unlockOverlay = CreateFrame("Frame", nil, frame)
+    unlockOverlay:SetAllPoints(frame)
+    unlockOverlay:SetFrameLevel(frame:GetFrameLevel() + 14)
+    frame.unlockOverlay = unlockOverlay
 
-    frame.baseBorder = CreateBorder(frame, 0, 0, 0, 0.9, 2, "BORDER")
-
-    -- Default WoW Cooldown swipe + built-in aura timer rounding
-    local cooldown = CreateFrame("Cooldown", frameName .. "Cooldown", frame, "CooldownFrameTemplate")
-    cooldown:SetAllPoints(icon)
-    cooldown:SetReverse(true)
-    cooldown:SetDrawEdge(true)
-    cooldown:SetDrawBling(false)
-    cooldown:SetHideCountdownNumbers(false)
-    if cooldown.SetUseAuraDisplayTime then
-        cooldown:SetUseAuraDisplayTime(true)
-    end
-    frame.cooldown = cooldown
-
-    -- Glows live strictly ABOVE cooldown (+1) and strictly BELOW textOverlay (+3)
-    local glowLevel = cooldown:GetFrameLevel() + 1
-    frame.goldGlow = CreatePulseGlow(frame, glowLevel, 1.0, 0.82, 0.12)
-    frame.redGlow = CreatePulseGlow(frame, glowLevel, 1.0, 0.15, 0.15)
-
-    -- Text overlay stays strictly above both cooldown and glows so numbers & warnings remain crisp
-    local textOverlay = CreateFrame("Frame", nil, frame)
-    textOverlay:SetAllPoints(frame)
-    textOverlay:SetFrameLevel(cooldown:GetFrameLevel() + 3)
-    frame.textOverlay = textOverlay
-
-    local stackText = textOverlay:CreateFontString(nil, "OVERLAY")
-    stackText:SetFont(STANDARD_TEXT_FONT, 20, "OUTLINE")
-    stackText:SetPoint("BOTTOMRIGHT", textOverlay, "BOTTOMRIGHT", -3, 2)
-    stackText:SetJustifyH("RIGHT")
-    stackText:SetTextColor(1, 1, 1, 1)
-    stackText:Hide()
-    frame.stackText = stackText
-
-    local alertText = textOverlay:CreateFontString(nil, "OVERLAY")
-    alertText:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
-    alertText:SetPoint("CENTER", textOverlay, "CENTER", 0, 0)
-    alertText:SetJustifyH("CENTER")
-    alertText:SetTextColor(1, 0.25, 0.25, 1)
-    alertText:Hide()
-    frame.alertText = alertText
-
-    local unlockLabel = textOverlay:CreateFontString(nil, "OVERLAY")
+    local unlockLabel = unlockOverlay:CreateFontString(nil, "OVERLAY")
     unlockLabel:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
     unlockLabel:SetPoint("BOTTOM", frame, "TOP", 0, 5)
     unlockLabel:SetTextColor(0.96, 0.55, 0.73, 1)
@@ -270,10 +356,10 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     frame.unlockLabel = unlockLabel
 
     -- Corner resize grip (visible only while unlocked)
-    local resizeGrip = CreateFrame("Button", nil, textOverlay)
+    local resizeGrip = CreateFrame("Button", nil, unlockOverlay)
     resizeGrip:SetSize(16, 16)
     resizeGrip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 2, -2)
-    resizeGrip:SetFrameLevel(textOverlay:GetFrameLevel() + 5)
+    resizeGrip:SetFrameLevel(unlockOverlay:GetFrameLevel() + 2)
     resizeGrip:Hide()
 
     local gripTex = resizeGrip:CreateTexture(nil, "OVERLAY")
@@ -398,18 +484,12 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
 
     function frame:ApplySize(size)
         self:SetSize(size, size)
-        self.goldGlow:UpdateLayout(size)
-        self.redGlow:UpdateLayout(size)
-
-        if self.pipBar then
-            self.pipBar:UpdateLayout(size)
+        if self.noSealLayer then
+            self.noSealLayer:UpdateLayout(size)
         end
-
-        local stackFontSize = math.max(12, math.floor(size * 0.38))
-        self.stackText:SetFont(STANDARD_TEXT_FONT, stackFontSize, "OUTLINE")
-
-        local alertFontSize = math.max(9, math.floor(size * 0.22))
-        self.alertText:SetFont(STANDARD_TEXT_FONT, alertFontSize, "OUTLINE")
+        if self.previewLayer then
+            self.previewLayer:UpdateLayout(size)
+        end
     end
 
     function frame:ApplyPosition()
@@ -434,47 +514,269 @@ local function CreateIconFrame(frameName, posKey, unlockLabelText)
     return frame
 end
 
-function SW.ClearAuraCooldown(cooldown)
-    cooldown._swLastStart = nil
-    cooldown._swLastDuration = nil
-    cooldown:Clear()
+-- Apply pip bar height, 1/3 & 2/3 dividers, and halo/pipGlow dimensions
+local function ApplyLiveEchoWidgetGeometry(iconSize)
+    local pipHeight = math.max(6, math.floor(iconSize * 0.16))
+    local divWidth = (iconSize < 42) and 2 or 3
+
+    local pipW = SW.liveEchoPipWidgets
+    if pipW then
+        pcall(function()
+            pipW.pipHolder:SetHeight(pipHeight)
+            pipW.shine:SetHeight(math.max(1, math.floor(pipHeight * 0.25)))
+            local third = iconSize / 3
+            pipW.div1:SetWidth(divWidth)
+            pipW.div1:ClearAllPoints()
+            pipW.div1:SetPoint("TOP", pipW.pipOverlay, "TOPLEFT", third, 0)
+            pipW.div1:SetPoint("BOTTOM", pipW.pipOverlay, "BOTTOMLEFT", third, 0)
+            pipW.div2:SetWidth(divWidth)
+            pipW.div2:ClearAllPoints()
+            pipW.div2:SetPoint("TOP", pipW.pipOverlay, "TOPLEFT", third * 2, 0)
+            pipW.div2:SetPoint("BOTTOM", pipW.pipOverlay, "BOTTOMLEFT", third * 2, 0)
+        end)
+    end
+
+    local glowW = SW.liveEchoGlowWidgets
+    if glowW then
+        pcall(function()
+            local haloSize = math.floor(iconSize * 1.72)
+            glowW.halo:SetSize(haloSize, haloSize)
+            glowW.pipGlow:SetHeight(pipHeight)
+        end)
+    end
 end
 
--- Apply aura duration to Cooldown frame safely, avoiding redundant SetCooldown resets
-function SW.ApplyAuraCooldown(cooldown, aura)
-    if not aura then
-        SW.ClearAuraCooldown(cooldown)
+-- Helper: update live AuraContainer child dimensions (pip height, dividers, glow halo) safely out of combat
+function SW.UpdateLiveAuraLayout(size)
+    local iconSize = size or (SW.db and SW.db.iconSize) or SW.DEFAULTS.iconSize
+    if SW.AreAurasRestricted and SW.AreAurasRestricted() then
+        SW.pendingAuraLayoutRefresh = true
         return
     end
+    SW.pendingAuraLayoutRefresh = false
+    ApplyLiveEchoWidgetGeometry(iconSize)
+end
 
-    local aurasSecret = C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret()
-    if not aurasSecret and aura.auraInstanceID and C_UnitAuras and C_UnitAuras.GetAuraDuration and cooldown.SetCooldownFromDurationObject then
-        local ok, durationObj = pcall(C_UnitAuras.GetAuraDuration, "player", aura.auraInstanceID)
-        if ok and durationObj then
-            local setOk = pcall(cooldown.SetCooldownFromDurationObject, cooldown, durationObj)
-            if setOk then
-                cooldown._swLastStart = nil
-                cooldown._swLastDuration = nil
-                return
-            end
-        end
+-- Build Blizzard's native CustomAuraContainerTemplate slots for combat-safe Seal & Echo tracking
+function SW.InitAuraContainers(sealIncludeIDs, echoIncludeIDs)
+    if SW.sealAuraContainer then
+        return true
     end
 
-    local duration = aura.duration
-    local expirationTime = aura.expirationTime
-    if not SW.IsSecret(duration) and not SW.IsSecret(expirationTime)
-        and type(duration) == "number" and type(expirationTime) == "number"
-        and duration > 0 and expirationTime > 0 then
-        local startTime = expirationTime - duration
-        local prevStart = cooldown._swLastStart
-        local prevDur = cooldown._swLastDuration
-        if not prevStart or not prevDur or math.abs(prevStart - startTime) > 0.05 or math.abs(prevDur - duration) > 0.05 then
-            cooldown._swLastStart = startTime
-            cooldown._swLastDuration = duration
-            cooldown:SetCooldown(startTime, duration)
-        end
-    else
-        SW.ClearAuraCooldown(cooldown)
+    local initialSize = (SW.db and SW.db.iconSize) or SW.DEFAULTS.iconSize
+    local interpImmediate = (Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate) or nil
+    local ok, err = pcall(function()
+        -- 1. Active Seal AuraContainer (slot covers noSealLayer when a Seal is active)
+        local sealHolder = SW.sealFrame.liveHolder
+        local sealContainer = CreateFrame("AuraContainer", "SealWatchSealAuraContainer", sealHolder, "CustomAuraContainerTemplate")
+        sealContainer:SetAllPoints(sealHolder)
+        sealContainer:SetEditModePreviewEnabled(false)
+        sealContainer:SetUnit("player")
+
+        sealContainer:AddAuraSlot("seal", "HELPFUL", {
+            candidateFilters = {
+                includeSpellIDs = sealIncludeIDs,
+            },
+            initializeFrame = function(auraFrame)
+                -- Anchor directly to sealHolder so CustomAuraContainer's 0x0 flow layout never affects slot size
+                auraFrame:SetAllPoints(sealHolder)
+                pcall(auraFrame.EnableMouse, auraFrame, false)
+
+                -- Fully opaque background ensures zero bleed from noSealLayer underneath
+                local bg = auraFrame:CreateTexture(nil, "BACKGROUND")
+                bg:SetAllPoints(auraFrame)
+                bg:SetColorTexture(0.05, 0.05, 0.05, 1.0)
+
+                local icon = auraFrame:CreateTexture(nil, "ARTWORK")
+                icon:SetAllPoints(auraFrame)
+                icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
+                CreateBorder(auraFrame, 0, 0, 0, 0.95, 2, "BORDER")
+
+                local cooldown = CreateAuraCooldown("SealWatchLiveSealCooldown", auraFrame, icon)
+
+                auraFrame:SetIcon(icon)
+                auraFrame:SetDurationCooldown(cooldown)
+            end,
+        })
+
+        sealContainer:SetEnabled(true)
+        SW.sealAuraContainer = sealContainer
+
+        -- 2. Echo Stacks AuraContainer ("echo" for icon/timer/3-pip bar, "echoGlow" for 3-stack golden glow)
+        local echoHolder = SW.echoFrame.liveHolder
+        local echoContainer = CreateFrame("AuraContainer", "SealWatchEchoAuraContainer", echoHolder, "CustomAuraContainerTemplate")
+        echoContainer:SetAllPoints(echoHolder)
+        echoContainer:SetEditModePreviewEnabled(false)
+        echoContainer:SetUnit("player")
+
+        echoContainer:AddAuraSlot("echo", "HELPFUL", {
+            candidateFilters = {
+                includeSpellIDs = echoIncludeIDs,
+            },
+            initializeFrame = function(auraFrame)
+                auraFrame:SetAllPoints(echoHolder)
+                pcall(auraFrame.EnableMouse, auraFrame, false)
+                auraFrame:SetFrameLevel(echoContainer:GetFrameLevel() + 1)
+
+                local bg = auraFrame:CreateTexture(nil, "BACKGROUND")
+                bg:SetAllPoints(auraFrame)
+                bg:SetColorTexture(0.05, 0.05, 0.05, 0.92)
+
+                local icon = auraFrame:CreateTexture(nil, "ARTWORK")
+                icon:SetAllPoints(auraFrame)
+                icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
+                CreateBorder(auraFrame, 0, 0, 0, 0.95, 2, "BORDER")
+
+                local cooldown = CreateAuraCooldown("SealWatchLiveEchoCooldown", auraFrame, icon)
+
+                -- 3-segment golden pip bar directly underneath the Echo icon
+                local pipHolder = CreateFrame("Frame", nil, auraFrame)
+                pipHolder:SetPoint("TOPLEFT", auraFrame, "BOTTOMLEFT", 0, -4)
+                pipHolder:SetPoint("TOPRIGHT", auraFrame, "BOTTOMRIGHT", 0, -4)
+                pipHolder:SetFrameLevel(auraFrame:GetFrameLevel() + 2)
+
+                local pipBg = pipHolder:CreateTexture(nil, "BACKGROUND")
+                pipBg:SetAllPoints(pipHolder)
+                pipBg:SetColorTexture(0.08, 0.08, 0.11, 0.92)
+
+                CreateBorder(pipHolder, 0, 0, 0, 0.95, 1, "BORDER")
+
+                local pipBar = CreateFrame("StatusBar", nil, pipHolder)
+                pipBar:SetAllPoints(pipHolder)
+                pipBar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+                pipBar:SetStatusBarColor(1.0, 0.76, 0.16, 1.0)
+                pipBar:SetMinMaxValues(0, SW.MAX_ECHO_STACKS)
+
+                local pipOverlay = CreateFrame("Frame", nil, pipHolder)
+                pipOverlay:SetAllPoints(pipHolder)
+                pipOverlay:SetFrameLevel(pipBar:GetFrameLevel() + 2)
+
+                local shine = pipOverlay:CreateTexture(nil, "ARTWORK")
+                shine:SetPoint("TOPLEFT", pipOverlay, "TOPLEFT", 0, 0)
+                shine:SetPoint("TOPRIGHT", pipOverlay, "TOPRIGHT", 0, 0)
+                shine:SetColorTexture(1, 0.96, 0.75, 0.32)
+
+                local div1 = pipOverlay:CreateTexture(nil, "OVERLAY")
+                div1:SetColorTexture(0.02, 0.02, 0.03, 1.0)
+
+                local div2 = pipOverlay:CreateTexture(nil, "OVERLAY")
+                div2:SetColorTexture(0.02, 0.02, 0.03, 1.0)
+
+                SW.liveEchoPipWidgets = {
+                    pipHolder = pipHolder,
+                    pipOverlay = pipOverlay,
+                    shine = shine,
+                    div1 = div1,
+                    div2 = div2,
+                }
+                -- Apply geometry immediately inside initializeFrame so mid-combat /reload renders dividers correctly
+                ApplyLiveEchoWidgetGeometry(initialSize)
+
+                auraFrame:SetIcon(icon)
+                auraFrame:SetDurationCooldown(cooldown)
+                auraFrame:SetApplicationBar(pipBar, {
+                    minApplications = 0,
+                    maxApplications = SW.MAX_ECHO_STACKS,
+                    interpolation = interpImmediate,
+                })
+            end,
+        })
+
+        -- Dedicated 3-stack threshold glow slot: SetApplicationBar hides glowBar whenever stacks < 3
+        echoContainer:AddAuraSlot("echoGlow", "HELPFUL", {
+            candidateFilters = {
+                includeSpellIDs = echoIncludeIDs,
+            },
+            initializeFrame = function(auraFrame)
+                auraFrame:SetAllPoints(echoHolder)
+                pcall(auraFrame.EnableMouse, auraFrame, false)
+                auraFrame:SetFrameLevel(echoContainer:GetFrameLevel() + 5)
+
+                local glowBar = CreateFrame("StatusBar", nil, auraFrame)
+                glowBar:SetAllPoints(auraFrame)
+                glowBar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+                glowBar:SetStatusBarColor(0, 0, 0, 0)
+                glowBar:SetMinMaxValues(SW.MAX_ECHO_STACKS, SW.MAX_ECHO_STACKS + 1)
+
+                local glowVisual = CreateFrame("Frame", nil, glowBar)
+                glowVisual:SetAllPoints(glowBar)
+
+                local halo = glowVisual:CreateTexture(nil, "ARTWORK")
+                halo:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+                halo:SetBlendMode("ADD")
+                halo:SetVertexColor(1.0, 0.82, 0.12, 1.0)
+                halo:SetPoint("CENTER", glowVisual, "CENTER", 0, 0)
+
+                CreateBorder(glowVisual, 1.0, 0.85, 0.15, 1.0, 2, "ARTWORK")
+
+                -- Bright golden shimmer & border on the 3 pip bars once max stacks are reached
+                local pipGlow = CreateFrame("Frame", nil, glowVisual)
+                pipGlow:SetPoint("TOPLEFT", glowVisual, "BOTTOMLEFT", 0, -4)
+                pipGlow:SetPoint("TOPRIGHT", glowVisual, "BOTTOMRIGHT", 0, -4)
+
+                local pipShimmer = pipGlow:CreateTexture(nil, "ARTWORK")
+                pipShimmer:SetAllPoints(pipGlow)
+                pipShimmer:SetBlendMode("ADD")
+                pipShimmer:SetColorTexture(1.0, 0.88, 0.24, 0.36)
+
+                CreateBorder(pipGlow, 1.0, 0.85, 0.15, 1.0, 1, "OVERLAY")
+
+                SW.liveEchoGlowWidgets = {
+                    halo = halo,
+                    pipGlow = pipGlow,
+                }
+                ApplyLiveEchoWidgetGeometry(initialSize)
+
+                -- Register the pulse animation on auraFrame via Blizzard's native AddAuraShownAnimation so
+                -- Blizzard starts/stops it cleanly on aura lifecycle while glowBar gates visibility to >= 3 stacks
+                local ag = AttachAlphaPulse(auraFrame, 0.45, 0.55)
+                auraFrame:AddAuraShownAnimation(ag)
+
+                auraFrame:SetApplicationBar(glowBar, {
+                    minApplications = SW.MAX_ECHO_STACKS,
+                    maxApplications = SW.MAX_ECHO_STACKS + 1,
+                    interpolation = interpImmediate,
+                })
+            end,
+        })
+
+        echoContainer:SetAuraSlotEnabled("echoGlow", SW.db.glowAtMaxStacks and true or false)
+        echoContainer:SetEnabled(true)
+        SW.echoAuraContainer = echoContainer
+    end)
+
+    if not ok then
+        SW.auraContainerError = tostring(err)
+        return false
+    end
+
+    SW.auraContainerReady = true
+    SW.UpdateLiveAuraLayout(SW.db.iconSize)
+    return true
+end
+
+-- Update candidate spell ID filter maps on live AuraContainers (safe out of combat)
+function SW.UpdateAuraContainerFilters(sealIncludeIDs, echoIncludeIDs)
+    if SW.sealAuraContainer then
+        pcall(SW.sealAuraContainer.SetAuraSlotCandidateFilters, SW.sealAuraContainer, "seal", {
+            includeSpellIDs = sealIncludeIDs,
+        })
+    end
+    if SW.echoAuraContainer then
+        pcall(SW.echoAuraContainer.SetAuraSlotCandidateFilters, SW.echoAuraContainer, "echo", {
+            includeSpellIDs = echoIncludeIDs,
+        })
+        pcall(SW.echoAuraContainer.SetAuraSlotCandidateFilters, SW.echoAuraContainer, "echoGlow", {
+            includeSpellIDs = echoIncludeIDs,
+        })
+    end
+end
+
+function SW.SetEchoGlowEnabled(enabled)
+    if SW.echoAuraContainer then
+        pcall(SW.echoAuraContainer.SetAuraSlotEnabled, SW.echoAuraContainer, "echoGlow", enabled and true or false)
     end
 end
 
@@ -578,8 +880,12 @@ function SW.CreateUI()
     end
 
     SW.sealFrame = CreateIconFrame("SealWatchSealFrame", "sealPos", L.LABEL_ACTIVE_SEAL)
+    SW.sealFrame.noSealLayer = CreateNoSealLayer(SW.sealFrame)
+    SW.sealFrame.previewLayer = CreatePreviewLayer(SW.sealFrame, "SealWatchSealFrame", SW.TEXTURES.PREVIEW_SEAL, false)
+
     SW.echoFrame = CreateIconFrame("SealWatchEchoFrame", "echoPos", L.LABEL_ECHO_STACKS)
-    SW.echoFrame.pipBar = CreatePipBar(SW.echoFrame, SW.MAX_ECHO_STACKS)
+    SW.echoFrame.previewLayer = CreatePreviewLayer(SW.echoFrame, "SealWatchEchoFrame", SW.TEXTURES.PREVIEW_ECHO, true)
+
     SW.unlockBar = CreateUnlockBar()
 
     SW.ApplyAllLayout()
@@ -596,6 +902,7 @@ function SW.ApplyAllLayout()
     SW.echoFrame:ApplySize(size)
     SW.sealFrame:ApplyPosition()
     SW.echoFrame:ApplyPosition()
+    SW.UpdateLiveAuraLayout(size)
 end
 
 function SW.SetIconSize(size)

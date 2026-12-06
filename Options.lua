@@ -96,15 +96,12 @@ function SW.CreateOptionsPanel()
         Settings.VarType.Boolean, L.OPT_GLOW_MAX_STACKS, SW.DEFAULTS.glowAtMaxStacks
     )
     glowAtMax:SetValueChangedCallback(function()
+        if SW.SetEchoGlowEnabled then
+            SW.SetEchoGlowEnabled(SW.db.glowAtMaxStacks)
+        end
         SW.UpdateDisplay()
     end)
     Settings.CreateCheckbox(category, glowAtMax, L.OPT_GLOW_MAX_STACKS_TIP)
-
-    local soundAtMax = Settings.RegisterAddOnSetting(
-        category, "SEALWATCH_SOUND_MAX_STACKS", "soundAtMaxStacks", SW.db,
-        Settings.VarType.Boolean, L.OPT_SOUND_MAX_STACKS, SW.DEFAULTS.soundAtMaxStacks
-    )
-    Settings.CreateCheckbox(category, soundAtMax, L.OPT_SOUND_MAX_STACKS_TIP)
 
     local showMinimap = Settings.RegisterAddOnSetting(
         category, "SEALWATCH_SHOW_MINIMAP", "showMinimapButton", SW.db,
